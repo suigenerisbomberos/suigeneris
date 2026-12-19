@@ -42,7 +42,7 @@ let modoVistaPrevia = false;
 // solo la ven los administradores (y en Vista alumno). Cuando esté listo para
 // los alumnos, cambiar a false y la pestaña aparecerá para todos (los que no
 // tengan acceso verán el aviso para pedirlo a la academia).
-const CALLEJERO_EN_OBRAS = false;
+const CALLEJERO_EN_OBRAS = true;
 // Permisos por alumno. Test: lo tienen por defecto (los alumnos actuales lo
 // conservan); solo se pierde si un admin lo quita a mano. Callejero: NO por
 // defecto; solo si un admin lo concede.
@@ -963,11 +963,12 @@ window.showAlumnoTab=(tab)=>{
   if(tab==='callejero') renderCallejero();
 };
 
-// Muestra u oculta el botón de la pestaña Callejero. Durante las obras solo lo
-// ven los admin (también en Vista alumno); al lanzarlo, lo ven todos.
+// Muestra u oculta el botón de la pestaña Callejero. Durante las obras lo ven
+// los admin y los alumnos con acceso concedido (prueba piloto); al lanzarlo,
+// lo ven todos.
 function actualizarVisibilidadCallejero(){
   const btn = $('tab-btn-callejero'); if(!btn) return;
-  btn.style.display = (isAdmin || !CALLEJERO_EN_OBRAS) ? '' : 'none';
+  btn.style.display = (!CALLEJERO_EN_OBRAS || puedeVerCallejero()) ? '' : 'none';
 }
 
 // Contenido de la pestaña Callejero. De momento: aviso de acceso (sin permiso)
