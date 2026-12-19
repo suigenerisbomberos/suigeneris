@@ -42,7 +42,7 @@ let modoVistaPrevia = false;
 // solo la ven los administradores (y en Vista alumno). Cuando esté listo para
 // los alumnos, cambiar a false y la pestaña aparecerá para todos (los que no
 // tengan acceso verán el aviso para pedirlo a la academia).
-const CALLEJERO_EN_OBRAS = true;
+const CALLEJERO_EN_OBRAS = false;
 // Permisos por alumno. Test: lo tienen por defecto (los alumnos actuales lo
 // conservan); solo se pierde si un admin lo quita a mano. Callejero: NO por
 // defecto; solo si un admin lo concede.
@@ -979,10 +979,10 @@ window.renderCallejero = () => {
   if(!puedeVerCallejero()){
     c.innerHTML = `
       <div style="max-width:460px;margin:40px auto;text-align:center;background:linear-gradient(135deg,var(--card),var(--card2));border:1px solid rgba(212,80,10,0.25);border-radius:24px;padding:48px 32px;box-shadow:var(--shadow)">
-        <div style="font-size:64px;margin-bottom:18px">🔒</div>
+        <div style="font-size:64px;margin-bottom:18px">🚧</div>
         <div style="font-family:'Bebas Neue',sans-serif;font-size:32px;color:var(--gold);letter-spacing:2px;margin-bottom:12px">CALLEJERO DE MÁLAGA</div>
-        <p style="color:var(--text2);font-size:14px;line-height:1.7;margin-bottom:8px">Esta sección prepara la prueba de callejero de la oposición. Tu cuenta todavía <strong>no tiene acceso</strong> al Callejero.</p>
-        <p style="color:var(--text2);font-size:14px;line-height:1.7">Pídeselo a la academia para activarlo. 🚒</p>
+        <p style="color:var(--text2);font-size:14px;line-height:1.7;margin-bottom:8px">Esta sección prepara la prueba de callejero de la oposición. <strong>Está en obras</strong>: la academia la activará para todos muy pronto.</p>
+        <p style="color:var(--text2);font-size:14px;line-height:1.7">¡Estate atento! 🚒</p>
       </div>`;
     return;
   }
