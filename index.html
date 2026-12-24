@@ -1315,19 +1315,22 @@ function calEstiloVia(feature){
   const col=calColores[cod];
   if(col) return {strokeColor:col, strokeWeight:4, strokeOpacity:0.95, zIndex:10, visible:true};
   if(calSemaforoOn){ const sc=calSemColor(cod); if(sc) return {strokeColor:sc, strokeWeight:4, strokeOpacity:0.95, zIndex:8, visible:true}; }
+  // Con "Ver barrios" activo, las calles marcadas se suavizan para que se vean los contornos
+  const _suave=calBarriosNombresOn;
   // Barrios elegidos para estudiar: resalta SUS calles en color y apaga el resto
   if(calBarriosEstudio.size && calViaBarrio && (calModo==='estudiar'||calModo==='localiza'||calModo==='quevia')){
     const arr=calViaBarrio[cod];
     const inB=arr && arr.some(b=>calBarriosEstudio.has(b));
-    return inB ? {strokeColor:'#D4500A', strokeWeight:4.5, strokeOpacity:1, zIndex:6, visible:true}
+    return inB ? (_suave ? {strokeColor:'#D4500A', strokeWeight:2.4, strokeOpacity:0.55, zIndex:3, visible:true}
+                         : {strokeColor:'#D4500A', strokeWeight:4.5, strokeOpacity:1, zIndex:6, visible:true})
                : {strokeColor:'#64748b', strokeWeight:1, strokeOpacity:0.1, zIndex:0};
   }
   // Distrito elegido (sin barrios): resalta TODAS sus calles y apaga el resto,
   // y se mantiene fuerte aunque esté activo "Ver calles".
   if(calDistrito && (calModo==='estudiar'||calModo==='localiza'||calModo==='quevia')){
-    return feature.getProperty('d')===calDistrito
-      ? {strokeColor:'#D4500A', strokeWeight:3.8, strokeOpacity:0.95, zIndex:5, visible:true}
-      : {strokeColor:'#64748b', strokeWeight:1, strokeOpacity:0.1, zIndex:0};
+    if(feature.getProperty('d')!==calDistrito) return {strokeColor:'#64748b', strokeWeight:1, strokeOpacity:0.1, zIndex:0};
+    return _suave ? {strokeColor:'#D4500A', strokeWeight:2, strokeOpacity:0.5, zIndex:3, visible:true}
+                  : {strokeColor:'#D4500A', strokeWeight:3.8, strokeOpacity:0.95, zIndex:5, visible:true};
   }
   // En modo Barrios las calles se atenúan para que destaquen las zonas
   if(calModo==='barrios') return {strokeColor:'#ff7d33', strokeWeight:1, strokeOpacity:0.22, zIndex:1};
