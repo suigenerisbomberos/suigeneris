@@ -1322,6 +1322,13 @@ function calEstiloVia(feature){
     return inB ? {strokeColor:'#D4500A', strokeWeight:4.5, strokeOpacity:1, zIndex:6, visible:true}
                : {strokeColor:'#64748b', strokeWeight:1, strokeOpacity:0.1, zIndex:0};
   }
+  // Distrito elegido (sin barrios): resalta TODAS sus calles y apaga el resto,
+  // y se mantiene fuerte aunque esté activo "Ver calles".
+  if(calDistrito && (calModo==='estudiar'||calModo==='localiza'||calModo==='quevia')){
+    return feature.getProperty('d')===calDistrito
+      ? {strokeColor:'#D4500A', strokeWeight:3.8, strokeOpacity:0.95, zIndex:5, visible:true}
+      : {strokeColor:'#64748b', strokeWeight:1, strokeOpacity:0.1, zIndex:0};
+  }
   // En modo Barrios las calles se atenúan para que destaquen las zonas
   if(calModo==='barrios') return {strokeColor:'#ff7d33', strokeWeight:1, strokeOpacity:0.22, zIndex:1};
   // Si hay un distrito elegido, las demás calles se apagan para que destaque
@@ -2268,7 +2275,7 @@ async function _rellenarSelectBarrios(){
   if(calDistrito==null){ sel.style.display='none'; sel.innerHTML='<option value="">➕ Añadir barrio…</option>'; return; }
   await calCargarBarrios();
   const list=_barriosPorCercania((calBarrios||[]).filter(b=>b.d===calDistrito));
-  sel.innerHTML='<option value="">➕ Añadir barrio…</option>' + list.map(b=>`<option value="${b.num}">${_capNom(b.n)}</option>`).join('');
+  sel.innerHTML='<option value="">➕ Añadir barrio…</option><option value="__todo__">🏙️ Todo el distrito</option>' + list.map(b=>`<option value="${b.num}">${_capNom(b.n)}</option>`).join('');
   sel.value=''; sel.style.display = list.length ? '' : 'none';
 }
 // Chips de los barrios seleccionados (con ✕ para quitar)
@@ -2301,9 +2308,10 @@ async function _aplicarBarrios(fit){
 // Añadir un barrio a la selección (desde el desplegable)
 window.calSetBarrioEstudio=async (v)=>{
   if(v==='') return;
+  const sel=$('cal-barrio'); if(sel) sel.value='';
+  if(v==='__todo__'){ calLimpiarBarrios(); return; }  // volver a TODO el distrito
   await calCargarBarrios(); await calCargarViaBarrio();
   calBarriosEstudio.add(Number(v));
-  const sel=$('cal-barrio'); if(sel) sel.value='';
   _calRenderBarrioChips();
   _aplicarBarrios(true);
 };
