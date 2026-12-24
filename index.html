@@ -1045,7 +1045,8 @@ window.renderCallejero = () => {
             </div>
           </div>
           <select id="cal-distrito" class="cal-sel" onchange="calSetDistrito(this.value)"><option value="">🏙️ Toda Málaga</option></select>
-          <select id="cal-barrio" class="cal-sel" onchange="calSetBarrioEstudio(this.value)" style="display:none"><option value="">🏘️ Todo el distrito</option></select>
+          <select id="cal-barrio" class="cal-sel" onchange="calSetBarrioEstudio(this.value)" style="display:none"><option value="">➕ Añadir barrio…</option></select>
+          <span id="cal-barrio-sel" style="display:none;align-items:center;flex-wrap:wrap;gap:4px"></span>
           <input id="cal-buscar" class="cal-sel" placeholder="🔎 Buscar calle…" oninput="calBuscar(this.value)" style="min-width:150px">
           ${isAdmin?'<span class="cal-admin-nota">👁️ Vista admin · módulo en obras</span>':''}
         </div>
@@ -1073,7 +1074,7 @@ const CAL_CONLAB=[
 const CAL_PALETA=['#ef4444','#f59e0b','#22c55e','#3b82f6','#a855f7'];
 let calMap=null, calModo='estudiar', calSel=null, calColores={}, calObjetivo=null, calAciertos=0, calFallos=0, _calMapsP=null, calCargando=false, calMudo=true;
 let calDistrito=null, calDistritos=[], calInfoBox=null, calInfoHtml='', _calPanelHist=[];
-let calBarrioEstudio=null;  // barrio elegido para estudiar dentro del distrito
+let calBarriosEstudio=new Set();  // barrios elegidos para estudiar (varios a la vez)
 let calBarriosNombresOn=false, calBarrioLabelOverlay=null, calBarriosNombresIdle=null;  // rótulos de barrios en el mapa
 let calAddPuntoOn=false, calAddPuntoTmp=null;  // alta de punto de interés (admin)
 let calRecTipo=null;  // tipo del último recorrido aleatorio: 'principal' | 'apoyo'
@@ -1314,9 +1315,10 @@ function calEstiloVia(feature){
   const col=calColores[cod];
   if(col) return {strokeColor:col, strokeWeight:4, strokeOpacity:0.95, zIndex:10, visible:true};
   if(calSemaforoOn){ const sc=calSemColor(cod); if(sc) return {strokeColor:sc, strokeWeight:4, strokeOpacity:0.95, zIndex:8, visible:true}; }
-  // Barrio elegido para estudiar: resalta SUS calles en color y apaga el resto
-  if(calBarrioEstudio!=null && calViaBarrio && (calModo==='estudiar'||calModo==='localiza'||calModo==='quevia')){
-    const inB=calViaBarrio[cod] && calViaBarrio[cod].includes(calBarrioEstudio);
+  // Barrios elegidos para estudiar: resalta SUS calles en color y apaga el resto
+  if(calBarriosEstudio.size && calViaBarrio && (calModo==='estudiar'||calModo==='localiza'||calModo==='quevia')){
+    const arr=calViaBarrio[cod];
+    const inB=arr && arr.some(b=>calBarriosEstudio.has(b));
     return inB ? {strokeColor:'#D4500A', strokeWeight:4.5, strokeOpacity:1, zIndex:6, visible:true}
                : {strokeColor:'#64748b', strokeWeight:1, strokeOpacity:0.1, zIndex:0};
   }
@@ -1342,9 +1344,10 @@ window.calSetModo=async (m)=>{
   calMetroBorrar();
   calCarrBorrar();
   if(calMap) calMap.data.setStyle(calEstiloVia);
-  // Capa de barrios: visible solo en modo Barrios
-  if(m==='barrios'){ await calCargarBarrios(); await calCargarViaBarrio(); if(calBarriosLayer) calBarriosLayer.setMap(calMap); }
-  else if(calBarriosLayer){ calBarriosLayer.setMap(null); }
+  // Capa de barrios: rellena en modo Barrios; solo contorno si "Ver barrios" está activo
+  if(m==='barrios'){ await calCargarBarrios(); await calCargarViaBarrio(); }
+  else if(calBarriosNombresOn){ await calCargarBarrios(); }
+  _calAplicarCapaBarrios();
   if(m!=='puntos') calMostrarPuntos(false); // ocultar puntos al salir del modo
   const barra=$('cal-barra-info'); calSetInfo('');
   if(m==='estudiar'){ if(barra) barra.innerHTML='📖 <b>Estudiar</b>: toca una calle en el mapa para ver su nombre y ponerle color.'; }
@@ -1832,7 +1835,7 @@ let _calViaD=null;
 function _calDistritoDe(cod){ if(!_calViaD){ _calViaD={}; for(const v of calRaw) _calViaD[v.cod]=v.d; } return _calViaD[cod]; }
 // ¿La calle pertenece a la zona (barrio o distrito) seleccionada para estudiar?
 function _calEnZona(cod){
-  if(calBarrioEstudio!=null) return !!(calViaBarrio && calViaBarrio[cod] && calViaBarrio[cod].includes(calBarrioEstudio));
+  if(calBarriosEstudio.size) return !!(calViaBarrio && calViaBarrio[cod] && calViaBarrio[cod].some(b=>calBarriosEstudio.has(b)));
   if(calDistrito!=null) return _calDistritoDe(cod)===calDistrito;
   return true;
 }
@@ -1957,11 +1960,12 @@ window.calToggleVerBarrios=async ()=>{
   const btn=$('cal-verbarrios-btn');
   if(btn){ btn.textContent = calBarriosNombresOn ? '🏘️ Ver barrios ✓' : '🏘️ Ver barrios'; btn.classList.toggle('active', calBarriosNombresOn); }
   if(calBarriosNombresOn){
-    await calCargarBarrios(); calRefrescarNombresBarrios();
+    await calCargarBarrios(); _calAplicarCapaBarrios(); calRefrescarNombresBarrios();
     if(!calBarriosNombresIdle && calMap) calBarriosNombresIdle=calMap.addListener('idle', calRefrescarNombresBarrios);
-    const barra=$('cal-barra-info'); if(barra) barra.innerHTML='🏘️ <b>Ver barrios</b>: nombres de los barrios'+(calDistrito!=null?' del distrito elegido':' de Málaga')+'. Elige un distrito para ver solo los suyos.';
+    const barra=$('cal-barra-info'); if(barra) barra.innerHTML='🏘️ <b>Ver barrios</b>: nombre y <b>contorno</b> de cada barrio'+(calDistrito!=null?' del distrito elegido':' de Málaga')+'. Elige un distrito para ver solo los suyos.';
   } else {
     calRefrescarNombresBarrios();
+    _calAplicarCapaBarrios();
     if(calBarriosNombresIdle){ google.maps.event.removeListener(calBarriosNombresIdle); calBarriosNombresIdle=null; }
   }
 };
@@ -2000,6 +2004,22 @@ function calBarrioStyle(feature){
     return {fillColor:'#64748b', fillOpacity:0.03, strokeColor:'#64748b', strokeWeight:0.5, zIndex:2};
   const dc=CAL_DIST_COLORS[feature.getProperty('d')]||'#D4500A';
   return {fillColor:dc, fillOpacity:0.35, strokeColor:'#ffffff', strokeOpacity:0.95, strokeWeight:1.6, zIndex:3};
+}
+// Solo el CONTORNO de cada barrio (para "Ver barrios" fuera del modo Barrios):
+// sin relleno (las calles siguen viéndose) y SIN capturar clics.
+function calBarrioContorno(feature){
+  const num=feature.getProperty('num'), d=feature.getProperty('d');
+  if(calBarriosEstudio.has(num)) return {fillColor:'#D4500A', fillOpacity:0.1, strokeColor:'#D4500A', strokeOpacity:1, strokeWeight:2.5, zIndex:5, clickable:false};
+  if(calDistrito && d!==calDistrito) return {fillColor:'#000000', fillOpacity:0, strokeColor:'#64748b', strokeOpacity:0.2, strokeWeight:0.6, zIndex:1, clickable:false};
+  return {fillColor:'#000000', fillOpacity:0, strokeColor:'#1d4ed8', strokeOpacity:0.65, strokeWeight:1.2, zIndex:2, clickable:false};
+}
+function _calBarrioStyleActual(){ return calModo==='barrios' ? calBarrioStyle : calBarrioContorno; }
+// Decide si la capa de barrios se ve y con qué estilo, según el modo y "Ver barrios"
+function _calAplicarCapaBarrios(){
+  if(!calBarriosLayer) return;
+  if(calModo==='barrios'){ calBarriosLayer.setStyle(calBarrioStyle); calBarriosLayer.setMap(calMap); }
+  else if(calBarriosNombresOn){ calBarriosLayer.setStyle(calBarrioContorno); calBarriosLayer.setMap(calMap); }
+  else { calBarriosLayer.setMap(null); }
 }
 function calListaBarrios(){ return calDistrito!=null ? calBarrios.filter(b=>b.d===calDistrito) : calBarrios; }
 function calClickBarrio(ev){
@@ -2228,10 +2248,11 @@ async function calCargarDistritos(){
 }
 window.calSetDistrito=(v)=>{
   calDistrito = (v==='' ? null : Number(v));
-  calBarrioEstudio=null;  // al cambiar de distrito se reinicia el barrio
+  calBarriosEstudio.clear();  // al cambiar de distrito se reinician los barrios
+  _calRenderBarrioChips();
   if(calMap) calMap.data.setStyle(calEstiloVia);
-  if(calBarriosLayer) calBarriosLayer.setStyle(calBarrioStyle);
   _rellenarSelectBarrios();
+  _calAplicarCapaBarrios();
   if(calBarriosNombresOn) calRefrescarNombresBarrios();
   const d = calDistrito!=null ? calDistritos.find(x=>x.num===calDistrito) : null;
   if(d && d.sw && d.ne){ calFit({south:d.sw[0], west:d.sw[1], north:d.ne[0], east:d.ne[1]}, 15); }
@@ -2244,29 +2265,55 @@ window.calSetDistrito=(v)=>{
 // Rellena el desplegable de barrios del distrito elegido, ordenados por cercanía
 async function _rellenarSelectBarrios(){
   const sel=$('cal-barrio'); if(!sel) return;
-  if(calDistrito==null){ sel.style.display='none'; sel.innerHTML='<option value="">🏘️ Todo el distrito</option>'; return; }
+  if(calDistrito==null){ sel.style.display='none'; sel.innerHTML='<option value="">➕ Añadir barrio…</option>'; return; }
   await calCargarBarrios();
   const list=_barriosPorCercania((calBarrios||[]).filter(b=>b.d===calDistrito));
-  sel.innerHTML='<option value="">🏘️ Todo el distrito</option>' + list.map(b=>`<option value="${b.num}">${_capNom(b.n)}</option>`).join('');
+  sel.innerHTML='<option value="">➕ Añadir barrio…</option>' + list.map(b=>`<option value="${b.num}">${_capNom(b.n)}</option>`).join('');
   sel.value=''; sel.style.display = list.length ? '' : 'none';
 }
-// Elegir un barrio concreto para estudiar (filtra las calles a ese barrio)
-window.calSetBarrioEstudio=async (v)=>{
+// Chips de los barrios seleccionados (con ✕ para quitar)
+function _calRenderBarrioChips(){
+  const cont=$('cal-barrio-sel'); if(!cont) return;
+  if(!calBarriosEstudio.size){ cont.innerHTML=''; cont.style.display='none'; return; }
+  cont.style.display='flex';
+  let html='';
+  for(const num of calBarriosEstudio){
+    const nm=_capNom(calBarrioNombre[num]||('Barrio '+num));
+    html+=`<span style="display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:700;background:#D4500A;color:#fff;border-radius:12px;padding:3px 8px">${nm}<span onclick="calQuitarBarrio(${num})" style="cursor:pointer;font-weight:900">✕</span></span>`;
+  }
+  html+=`<span onclick="calLimpiarBarrios()" style="cursor:pointer;font-size:11px;font-weight:700;background:rgba(255,255,255,0.12);color:#cbd5e1;border-radius:12px;padding:3px 8px">✕ todos</span>`;
+  cont.innerHTML=html;
+}
+// Aplica la selección de barrios: estilos, contorno, encuadre y refresco de la actividad
+async function _aplicarBarrios(fit){
   await calCargarViaBarrio();
-  calBarrioEstudio = (v==='' ? null : Number(v));
   if(calMap) calMap.data.setStyle(calEstiloVia);
-  if(calBarrioEstudio!=null){
-    const b=(calBarrios||[]).find(x=>x.num===calBarrioEstudio);
-    if(b && b.cx!=null && calMap){ calMap.panTo({lat:b.cy, lng:b.cx}); if(calMap.getZoom()<15) calMap.setZoom(15); }
+  _calAplicarCapaBarrios();
+  if(calBarriosNombresOn) calRefrescarNombresBarrios();
+  if(fit && calBarriosEstudio.size && calMap){
+    const b=new google.maps.LatLngBounds(); let any=false, last=null;
+    for(const num of calBarriosEstudio){ const x=(calBarrios||[]).find(z=>z.num===num); if(x&&x.cx!=null){ b.extend({lat:x.cy,lng:x.cx}); any=true; last=x; } }
+    if(any){ if(calBarriosEstudio.size===1){ calMap.panTo({lat:last.cy,lng:last.cx}); if(calMap.getZoom()<15) calMap.setZoom(15); } else calFit(b,15); }
   }
   if(calModo==='localiza') calNuevaLocaliza();
   else if(calModo==='quevia') calQueVia();
+}
+// Añadir un barrio a la selección (desde el desplegable)
+window.calSetBarrioEstudio=async (v)=>{
+  if(v==='') return;
+  await calCargarBarrios(); await calCargarViaBarrio();
+  calBarriosEstudio.add(Number(v));
+  const sel=$('cal-barrio'); if(sel) sel.value='';
+  _calRenderBarrioChips();
+  _aplicarBarrios(true);
 };
+window.calQuitarBarrio=(num)=>{ calBarriosEstudio.delete(num); _calRenderBarrioChips(); _aplicarBarrios(false); };
+window.calLimpiarBarrios=()=>{ calBarriosEstudio.clear(); _calRenderBarrioChips(); _aplicarBarrios(false); };
 
 function calListaVias(){
   let pool = calDistrito!=null ? calRaw.filter(v=>v.d===calDistrito) : calRaw;
-  if(calBarrioEstudio!=null && calViaBarrio){
-    pool = pool.filter(v=> calViaBarrio[v.cod] && calViaBarrio[v.cod].includes(calBarrioEstudio));
+  if(calBarriosEstudio.size && calViaBarrio){
+    pool = pool.filter(v=> calViaBarrio[v.cod] && calViaBarrio[v.cod].some(b=>calBarriosEstudio.has(b)));
   }
   return pool;
 }
