@@ -2793,8 +2793,27 @@ function _repintarPuntos(){
   _calPrevSel=calPuntoSelIdx;
 }
 function _puntoLeyenda(){ return '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:6px 0">'+Object.values(CAL_CATS).map(x=>`<span style="font-size:11px;color:var(--text2)"><span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${x.c};margin-right:3px;vertical-align:middle"></span>${x.l}</span>`).join('')+'</div>'; }
-function calPuntosMenu(){ calPuntoSelIdx=-1; _repintarPuntos(); const b=(fn,t)=>`<button class="btn-sm" style="display:block;width:100%;text-align:left;margin:4px 0;background:rgba(255,255,255,0.08);color:#f1f5f9" onclick="${fn}()">${t}</button>`; calSetInfo(`<div class="cal-ficha"><div style="font-size:13px;color:var(--text2);margin-bottom:2px">Elige qué estudiar (toca para filtrar):</div>${_puntoChips()}<div style="font-size:12px;color:var(--text3);margin:4px 0">Toca un punto del mapa para ver qué es, o:</div>${b('calPuntoCalle','📍 ¿En qué calle está…?')}${b('calPuntoQue','❓ ¿Qué punto es el resaltado?')}</div>`); }
+function calPuntosMenu(){ calPuntoSelIdx=-1; _repintarPuntos(); const b=(fn,t)=>`<button class="btn-sm" style="display:block;width:100%;text-align:left;margin:4px 0;background:rgba(255,255,255,0.08);color:#f1f5f9" onclick="${fn}()">${t}</button>`; calSetInfo(`<div class="cal-ficha"><div style="font-size:13px;color:var(--text2);margin-bottom:2px">Elige qué estudiar (toca para filtrar):</div>${_puntoChips()}<input id="cal-pt-buscar" oninput="calPuntoBuscar(this.value)" placeholder="🔎 Buscar un punto por nombre…" autocomplete="off" style="width:100%;box-sizing:border-box;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06);color:#e5e7eb;font-size:12.5px;margin:6px 0 2px"><div id="cal-pt-res" style="max-height:30vh;overflow:auto;margin:2px 0 6px;border-radius:8px;background:rgba(0,0,0,0.15)"></div><div style="font-size:12px;color:var(--text3);margin:4px 0">Toca un punto del mapa o búscalo arriba, o:</div>${b('calPuntoCalle','📍 ¿En qué calle está…?')}${b('calPuntoQue','❓ ¿Qué punto es el resaltado?')}</div>`); }
 window.calPuntosMenu=calPuntosMenu;
+// Buscador de puntos de interés por nombre (acento-insensible)
+window.calPuntoBuscar=(q)=>{
+  const cont=$('cal-pt-res'); if(!cont||!calPuntos) return;
+  q=(q||'').trim();
+  if(q.length<2){ cont.innerHTML=''; return; }
+  const nq=_normTxt(q); const res=[];
+  for(let i=0;i<calPuntos.length;i++){ const p=calPuntos[i]; if(p.lat && _normTxt(p.n).includes(nq)){ res.push(i); if(res.length>=15) break; } }
+  cont.innerHTML = res.length
+    ? res.map(i=>{ const p=calPuntos[i], c=CAL_CATS[p.cat]||{}; return `<div onclick="calPuntoIr(${i})" style="padding:6px 8px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,0.06);font-size:12px"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${c.c||'#888'};margin-right:5px;vertical-align:middle"></span>${p.n} <span style="color:var(--text3)">· ${c.l||p.cat}</span></div>`; }).join('')
+    : '<div style="padding:6px 8px;font-size:12px;color:#94a3b8">sin resultados</div>';
+};
+// Salta a un punto buscado: lo centra, lo selecciona y muestra su ficha
+window.calPuntoIr=(i)=>{
+  const p=calPuntos[i]; if(!p) return;
+  if(calPuntoCats && !calPuntoCats.has(p.cat)){ calPuntoCats.add(p.cat); calMostrarPuntos(true); }
+  calPuntoAct='estudiar'; calPuntoSelIdx=i; _repintarPuntos();
+  if(calMap){ calMap.panTo({lat:p.lat,lng:p.lng}); if(calMap.getZoom()<16) calMap.setZoom(16); }
+  calSetInfo(`<div class="cal-ficha"><div class="cal-ficha-nom">${p.n}</div><div style="font-size:12px;color:var(--text2);margin-top:3px">${(CAL_CATS[p.cat]||{}).l||p.cat}</div><div style="font-size:13px;margin-top:4px">📍 Está en: <b>${p.calle||'—'}</b></div><button class="btn-sm" style="margin-top:8px;background:rgba(255,255,255,0.08);color:#cbd5e1" onclick="calPuntosMenu()">⬅︎ Volver</button></div>`);
+};
 function calPuntoClick(i){ calPuntoAct='estudiar'; calPuntoSelIdx=i; _repintarPuntos(); const p=calPuntos[i];
   if(calEditar && isAdmin){ calPuntoEditarForm(i); return; }
   calSetInfo(`<div class="cal-ficha"><div class="cal-ficha-nom">${p.n}</div><div style="font-size:12px;color:var(--text2);margin-top:3px">${(CAL_CATS[p.cat]||{}).l||p.cat}</div><div style="font-size:13px;margin-top:4px">📍 Está en: <b>${p.calle||'—'}</b></div><button class="btn-sm" style="margin-top:8px;background:rgba(255,255,255,0.08);color:#cbd5e1" onclick="calPuntosMenu()">⬅︎ Menú</button></div>`); }
