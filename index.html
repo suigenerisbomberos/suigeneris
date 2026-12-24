@@ -2016,9 +2016,11 @@ function calBarrioStyle(feature){
 // sin relleno (las calles siguen viéndose) y SIN capturar clics.
 function calBarrioContorno(feature){
   const num=feature.getProperty('num'), d=feature.getProperty('d');
-  if(calBarriosEstudio.has(num)) return {fillColor:'#D4500A', fillOpacity:0.1, strokeColor:'#D4500A', strokeOpacity:1, strokeWeight:2.5, zIndex:5, clickable:false};
-  if(calDistrito && d!==calDistrito) return {fillColor:'#000000', fillOpacity:0, strokeColor:'#64748b', strokeOpacity:0.2, strokeWeight:0.6, zIndex:1, clickable:false};
-  return {fillColor:'#000000', fillOpacity:0, strokeColor:'#1d4ed8', strokeOpacity:0.65, strokeWeight:1.2, zIndex:2, clickable:false};
+  // Barrio elegido: borde AZUL muy grueso + relleno azul suave (destaca sobre las calles naranjas)
+  if(calBarriosEstudio.has(num)) return {fillColor:'#1d4ed8', fillOpacity:0.12, strokeColor:'#1d4ed8', strokeOpacity:1, strokeWeight:5, zIndex:7, clickable:false};
+  if(calDistrito && d!==calDistrito) return {fillColor:'#000000', fillOpacity:0, strokeColor:'#64748b', strokeOpacity:0.25, strokeWeight:0.8, zIndex:1, clickable:false};
+  // Contorno azul GRUESO y opaco para que se vea bien aunque las calles estén marcadas
+  return {fillColor:'#000000', fillOpacity:0, strokeColor:'#1d4ed8', strokeOpacity:1, strokeWeight:3, zIndex:4, clickable:false};
 }
 function _calBarrioStyleActual(){ return calModo==='barrios' ? calBarrioStyle : calBarrioContorno; }
 // Decide si la capa de barrios se ve y con qué estilo, según el modo y "Ver barrios"
