@@ -1034,15 +1034,18 @@ window.renderCallejero = () => {
               <div class="cal-drop-menu" id="cal-dropmenu-tools">
                 <button class="cal-modo-btn" onclick="calIrTodaMalaga();calCerrarDrops()" title="Ver toda Málaga">🗺️ Toda Málaga</button>
                 <button class="cal-modo-btn" id="cal-nombres-btn" onclick="calToggleNombres()" title="Mostrar u ocultar los nombres oficiales de las calles (aparecen al ampliar)">🔤 Ver calles</button>
+                <button class="cal-modo-btn" id="cal-verbarrios-btn" onclick="calToggleVerBarrios()" title="Mostrar u ocultar los nombres de los barrios sobre el mapa (según la zona o distrito elegido)">🏘️ Ver barrios</button>
                 <button class="cal-modo-btn" id="cal-sentidos-btn" onclick="calToggleSentidos()" title="Mostrar el sentido de circulación de las calles (flechas). Aparecen al acercar.">➡️ Sentidos</button>
                 <button class="cal-modo-btn" id="cal-semaforo-btn" onclick="calToggleSemaforo()" title="Colorea cada calle según cómo te va: verde la aciertas siempre, ámbar a veces, rojo la fallas.">🚦 Semáforo</button>
                 <button class="cal-modo-btn" onclick="calEstadisticas();calCerrarDrops()" title="Tus estadísticas del Callejero">📊 Estadísticas</button>
                 ${isAdmin?'<button class="cal-modo-btn" id="cal-editar-btn" onclick="calToggleEditar()" title="Modo editar (admin): arrastra puntos para corregir su posición; se guarda para todos">✏️ Editar (admin)</button>':''}
                 ${isAdmin?'<button class="cal-modo-btn" onclick="calNuevaCalle()" title="Dibujar una calle nueva en el mapa (cuando el callejero oficial no la tiene): tocas los puntos y le das nombre, cruces y sentido">➕ Nueva calle (admin)</button>':''}
+                ${isAdmin?'<button class="cal-modo-btn" onclick="calNuevoPunto()" title="Añadir un punto de interés nuevo en el mapa (colegio, hotel, mercado…): tocas el sitio y le das categoría y nombre; se guarda para todos">➕ Punto de interés (admin)</button>':''}
               </div>
             </div>
           </div>
           <select id="cal-distrito" class="cal-sel" onchange="calSetDistrito(this.value)"><option value="">🏙️ Toda Málaga</option></select>
+          <select id="cal-barrio" class="cal-sel" onchange="calSetBarrioEstudio(this.value)" style="display:none"><option value="">🏘️ Todo el distrito</option></select>
           <input id="cal-buscar" class="cal-sel" placeholder="🔎 Buscar calle…" oninput="calBuscar(this.value)" style="min-width:150px">
           ${isAdmin?'<span class="cal-admin-nota">👁️ Vista admin · módulo en obras</span>':''}
         </div>
@@ -1070,6 +1073,10 @@ const CAL_CONLAB=[
 const CAL_PALETA=['#ef4444','#f59e0b','#22c55e','#3b82f6','#a855f7'];
 let calMap=null, calModo='estudiar', calSel=null, calColores={}, calObjetivo=null, calAciertos=0, calFallos=0, _calMapsP=null, calCargando=false, calMudo=true;
 let calDistrito=null, calDistritos=[], calInfoBox=null, calInfoHtml='', _calPanelHist=[];
+let calBarrioEstudio=null;  // barrio elegido para estudiar dentro del distrito
+let calBarriosNombresOn=false, calBarrioLabelOverlay=null, calBarriosNombresIdle=null;  // rótulos de barrios en el mapa
+let calAddPuntoOn=false, calAddPuntoTmp=null;  // alta de punto de interés (admin)
+let calRecTipo=null;  // tipo del último recorrido aleatorio: 'principal' | 'apoyo'
 let calBarriosLayer=null, calBarriosCargado=false, calBarrios=[], calBarrioSel=null, calBarrioObj=null, calBarrioQuiz=false;
 let calViaNombre={}, calBarrioNombre={}, calViaBarrio=null, calBarrioVias=null, calBarrioRespSet=null, calZoomT=null;
 let calBBoxIndex={}, calFeatIndex={}, calEnMapa=new Set();
@@ -1319,6 +1326,7 @@ function calEstiloVia(feature){
 
 window.calSetModo=async (m)=>{
   _calPanelHist=[];
+  if(calAddPuntoOn){ calAddPuntoOn=false; if(calAddPuntoTmp&&calAddPuntoTmp.marker) calAddPuntoTmp.marker.setMap(null); calAddPuntoTmp=null; }
   calModo=m; calSel=null; calSel2=null; calSelY=null; calOrdenSet.clear(); calLimpiarMarcadores();
   calRecLimpiarMarcas();
   document.querySelectorAll('.cal-modo-btn').forEach(b=>b.classList.toggle('active', b.dataset.m===m));
@@ -1365,6 +1373,7 @@ window.calSetModo=async (m)=>{
 
 // Clic directo sobre una calle (feature de Google)
 function calClickFeature(ev){
+  if(calAddPuntoOn){ calAddPuntoColocar(ev.latLng); return; }
   if(calDibujando){ calDibujoAdd(ev.latLng); return; }
   if(calTrazadoCod!=null){ return; } // editando longitud: la línea editable maneja el arrastre
   if(calModo==='recorridos'){ calRecPunto(ev.latLng); return; }
@@ -1372,6 +1381,7 @@ function calClickFeature(ev){
 }
 // Clic en el mapa cerca de una calle: busca la más cercana dentro de tolerancia
 function calClickMapa(ev){
+  if(calAddPuntoOn){ calAddPuntoColocar(ev.latLng); return; }
   if(calDibujando){ calDibujoAdd(ev.latLng); return; }
   if(calTrazadoCod!=null){ return; } // editando longitud: la línea editable maneja el arrastre
   if(calColocandoNombre!=null){ calGuardarPosNombre(ev.latLng); return; }
@@ -1603,22 +1613,46 @@ window.calRecGoogle=()=>{
   window.open(url,'_blank');
 };
 window.calRecReiniciar=()=>calRecReset();
-window.calRecAleatorio=async ()=>{
-  await calCargarPuntos();
-  if(!calPuntos||!calPuntos.length) return;
-  const bomb=calPuntos.filter(p=>p.cat==='bomberos'&&p.lat);
-  const dest=calPuntos.filter(p=>p.cat!=='bomberos'&&p.lat);
-  if(!bomb.length||!dest.length) return;
-  const o=bomb[Math.floor(Math.random()*bomb.length)];
-  const d=dest[Math.floor(Math.random()*dest.length)];
+// Fija un recorrido PARQUE -> destino y lo pinta
+function _calRecFijar(parque, d, tipo){
   calRecLimpiarMarcas();
-  calRecOrigen={lat:o.lat,lng:o.lng,nom:o.n,zona:o.zona}; calRecDestino={lat:d.lat,lng:d.lng,nom:d.n}; calRecPaso='listo';
+  calRecOrigen={lat:parque.lat, lng:parque.lng, nom:parque.n, zona:parque.zona};
+  calRecDestino={lat:d.lat, lng:d.lng, nom:d.n||d.calle||'(punto)'};
+  calRecPaso='listo'; calRecTipo=tipo;
   calRecMarcar(calRecOrigen,'origen'); calRecMarcar(calRecDestino,'destino');
-  const b=new google.maps.LatLngBounds(); b.extend({lat:o.lat,lng:o.lng}); b.extend({lat:d.lat,lng:d.lng}); calMap.fitBounds(b,70);
+  const b=new google.maps.LatLngBounds(); b.extend({lat:parque.lat,lng:parque.lng}); b.extend({lat:d.lat,lng:d.lng}); calMap.fitBounds(b,70);
   calRecPanel();
+}
+// 🎲 Aleatorio: calle al azar, SALIDA desde el parque que le corresponde (su zona).
+// Nunca sale desde Campanillas (no está operativo: no tiene zona).
+window.calRecAleatorio=async ()=>{
+  await calCargarPuntos(); await calCargarApoyo();
+  if(!calPuntos||!calPuntos.length) return;
+  const dest=calPuntos.filter(p=>p.cat!=='bomberos'&&p.lat);
+  if(!dest.length) return;
+  const d=dest[Math.floor(Math.random()*dest.length)];
+  const pc=calParqueCercano(d.lat,d.lng);
+  if(!pc.p){ const barra=$('cal-barra-info'); if(barra) barra.innerHTML='No pude asignar parque a esa calle, prueba otra vez.'; return; }
+  _calRecFijar(pc.p, d, 'principal');
+};
+// 🟠 Parque de apoyo: para la calle actual (o una al azar), SALIDA desde el
+// parque de apoyo MÁS CERCANO a esa calle.
+window.calRecApoyo=async ()=>{
+  await calCargarPuntos(); await calCargarApoyo();
+  if(!calPuntos||!calPuntos.length) return;
+  let d=calRecDestino;
+  if(!d){ const dest=calPuntos.filter(p=>p.cat!=='bomberos'&&p.lat); if(!dest.length) return; d=dest[Math.floor(Math.random()*dest.length)]; }
+  const pc=calParqueCercano(d.lat,d.lng); const zonaDest=pc.p?pc.p.zona:null;
+  const barra=$('cal-barra-info');
+  if(!zonaDest){ if(barra) barra.innerHTML='No pude asignar zona a esa calle.'; return; }
+  const cand=_parquesOper().filter(p=> p.zona!==zonaDest && calApoyo[p.zona] && (calApoyo[p.zona].apoya||[]).includes(zonaDest));
+  if(!cand.length){ if(barra) barra.innerHTML='🟠 Esa calle no tiene parque de apoyo asignado.'; return; }
+  let best=null, bd=9e9;
+  for(const p of cand){ const dd=_distMetros(d.lat,d.lng,p.lat,p.lng); if(dd<bd){ bd=dd; best=p; } }
+  _calRecFijar(best, d, 'apoyo');
 };
 function calRecPanel(){
-  const pasoTxt = calRecPaso==='origen' ? 'Toca en el mapa el <b>ORIGEN</b> (punto A), o pulsa 🎲 Aleatorio.'
+  const pasoTxt = calRecPaso==='origen' ? 'Toca en el mapa el <b>ORIGEN</b> (punto A), o usa 🎲 <b>Aleatorio</b> / 🟠 <b>Apoyo</b>.'
                 : calRecPaso==='destino' ? 'Ahora toca el <b>DESTINO</b> (punto B).'
                 : 'Listo ✅ — abre el recorrido en Google Maps.';
   const oLine = calRecOrigen ? `<div style="font-size:12px;margin:2px 0"><span style="color:#22c55e;font-weight:700">A</span> ${calRecOrigen.nom||'(punto en el mapa)'}</div>`:'';
@@ -1633,7 +1667,8 @@ function calRecPanel(){
     ${oLine}${dLine}${calRecClasifHtml()}
     <div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
       ${btnG}
-      <button class="btn-sm" style="background:rgba(255,255,255,0.08);color:#cbd5e1" onclick="calRecAleatorio()">🎲 Aleatorio</button>
+      <button class="btn-sm" style="background:rgba(255,255,255,0.08);color:#cbd5e1" onclick="calRecAleatorio()" title="Calle al azar: salida desde el parque que le corresponde a esa calle">🎲 Aleatorio</button>
+      <button class="btn-sm" style="background:rgba(245,158,11,0.18);color:#fcd34d" onclick="calRecApoyo()" title="Salida desde el parque de apoyo más cercano a esa calle">🟠 Parque de apoyo</button>
       <button class="btn-sm" style="background:rgba(255,255,255,0.08);color:#cbd5e1" onclick="calRecReiniciar()">🗑 Reiniciar</button>
     </div></div>`);
 }
@@ -1863,18 +1898,83 @@ window.calRespQueVia=(cod)=>{
 window.calQueVia=calQueVia;
 
 // ===== FASE 2 — BARRIOS =====
+// Centro aproximado (lng,lat) de un barrio = media de los vértices de su polígono
+function _centroideFeature(f){
+  const g=f.geometry; if(!g) return null;
+  let sx=0, sy=0, k=0;
+  const polys = g.type==='MultiPolygon' ? g.coordinates : (g.type==='Polygon' ? [g.coordinates] : []);
+  for(const poly of polys){ const ring=poly[0]||[]; for(const c of ring){ sx+=c[0]; sy+=c[1]; k++; } }
+  return k ? [sx/k, sy/k] : null;
+}
+// Ordena una lista de barrios por cercanía (cadena del vecino más próximo,
+// empezando por el barrio más al noroeste), en vez de alfabéticamente.
+function _barriosPorCercania(list){
+  const pts=list.filter(b=>b.cx!=null), rest=list.filter(b=>b.cx==null);
+  if(pts.length<=2) return list.slice();
+  let start=pts[0]; for(const b of pts){ if((b.cy-b.cx) > (start.cy-start.cx)) start=b; }
+  const used=new Set([start.num]), chain=[start];
+  while(chain.length<pts.length){
+    const last=chain[chain.length-1]; let best=null, bd=9e9;
+    for(const b of pts){ if(used.has(b.num)) continue;
+      const dx=(b.cx-last.cx)*Math.cos(b.cy*Math.PI/180), dy=b.cy-last.cy; const dd=dx*dx+dy*dy;
+      if(dd<bd){ bd=dd; best=b; } }
+    if(!best) break; used.add(best.num); chain.push(best);
+  }
+  return chain.concat(rest);
+}
 async function calCargarBarrios(){
   if(calBarriosCargado) return;
   if(!calBarriosLayer) calBarriosLayer=new google.maps.Data();
   try{
     const r=await fetch('callejero/data/cal_barrios.geojson'); const gj=await r.json();
     calBarriosLayer.addGeoJson(gj);
-    calBarrios=gj.features.map(f=>({num:f.properties.num, n:f.properties.n, d:f.properties.d}));
+    calBarrios=gj.features.map(f=>{ const c=_centroideFeature(f); return {num:f.properties.num, n:f.properties.n, d:f.properties.d, cx:c?c[0]:null, cy:c?c[1]:null}; });
     calBarrioNombre={}; calBarrios.forEach(b=>{ calBarrioNombre[b.num]=b.n; });
     calBarriosLayer.setStyle(calBarrioStyle);
     calBarriosLayer.addListener('click', calClickBarrio);
     calBarriosCargado=true;
   }catch(e){ console.warn('barrios callejero', e); }
+}
+// ---- Rótulos de los NOMBRES de los barrios sobre el mapa (como "Ver calles") ----
+window.calToggleVerBarrios=async ()=>{
+  calBarriosNombresOn=!calBarriosNombresOn;
+  const btn=$('cal-verbarrios-btn');
+  if(btn){ btn.textContent = calBarriosNombresOn ? '🏘️ Ver barrios ✓' : '🏘️ Ver barrios'; btn.classList.toggle('active', calBarriosNombresOn); }
+  if(calBarriosNombresOn){
+    await calCargarBarrios(); calRefrescarNombresBarrios();
+    if(!calBarriosNombresIdle && calMap) calBarriosNombresIdle=calMap.addListener('idle', calRefrescarNombresBarrios);
+    const barra=$('cal-barra-info'); if(barra) barra.innerHTML='🏘️ <b>Ver barrios</b>: nombres de los barrios'+(calDistrito!=null?' del distrito elegido':' de Málaga')+'. Elige un distrito para ver solo los suyos.';
+  } else {
+    calRefrescarNombresBarrios();
+    if(calBarriosNombresIdle){ google.maps.event.removeListener(calBarriosNombresIdle); calBarriosNombresIdle=null; }
+  }
+};
+function _crearOverlayBarrios(){
+  if(calBarrioLabelOverlay || !calMap) return;
+  calBarrioLabelOverlay=new google.maps.OverlayView();
+  calBarrioLabelOverlay._labels=[];
+  calBarrioLabelOverlay.onAdd=function(){ const d=document.createElement('div'); d.style.cssText='position:absolute;top:0;left:0;pointer-events:none'; this._div=d; this.getPanes().overlayLayer.appendChild(d); };
+  calBarrioLabelOverlay.draw=function(){
+    const proj=this.getProjection(); if(!proj||!this._div) return; this._div.innerHTML='';
+    for(const L of this._labels){ const p=proj.fromLatLngToDivPixel(new google.maps.LatLng(L.lat,L.lng)); if(!p) continue;
+      const s=document.createElement('div'); s.textContent=L.text;
+      s.style.cssText='position:absolute;left:'+p.x+'px;top:'+p.y+'px;white-space:nowrap;'
+        +'transform:translate(-50%,-50%);font:700 12px \'Outfit\',sans-serif;color:#0b2e13;letter-spacing:.2px;'
+        +'text-shadow:0 0 2px #fff,0 0 3px #fff,0 0 4px #fff;';
+      this._div.appendChild(s); }
+  };
+  calBarrioLabelOverlay.onRemove=function(){ if(this._div&&this._div.parentNode) this._div.parentNode.removeChild(this._div); this._div=null; };
+  calBarrioLabelOverlay.setMap(calMap);
+}
+function calRefrescarNombresBarrios(){
+  _crearOverlayBarrios(); if(!calBarrioLabelOverlay) return;
+  if(!calBarriosNombresOn || !calMap){ calBarrioLabelOverlay._labels=[]; if(calBarrioLabelOverlay.draw) calBarrioLabelOverlay.draw(); return; }
+  const bnd=calMap.getBounds(); if(!bnd) return;
+  const ne=bnd.getNorthEast(), sw=bnd.getSouthWest(); const N=ne.lat(), E=ne.lng(), S=sw.lat(), W=sw.lng();
+  const list=(calBarrios||[]).filter(b=>b.cx!=null && (calDistrito==null || b.d===calDistrito));
+  const labels=[];
+  for(const b of list){ if(b.cy<S||b.cy>N||b.cx<W||b.cx>E) continue; labels.push({lat:b.cy, lng:b.cx, text:_capNom(b.n)}); if(labels.length>=150) break; }
+  calBarrioLabelOverlay._labels=labels; if(calBarrioLabelOverlay.draw) calBarrioLabelOverlay.draw();
 }
 const CAL_DIST_COLORS={1:'#ef4444',2:'#f97316',3:'#eab308',4:'#22c55e',5:'#14b8a6',6:'#0ea5e9',7:'#6366f1',8:'#a855f7',9:'#ec4899',10:'#84cc16',11:'#78716c'};
 function calBarrioStyle(feature){
@@ -2112,8 +2212,11 @@ async function calCargarDistritos(){
 }
 window.calSetDistrito=(v)=>{
   calDistrito = (v==='' ? null : Number(v));
+  calBarrioEstudio=null;  // al cambiar de distrito se reinicia el barrio
   if(calMap) calMap.data.setStyle(calEstiloVia);
   if(calBarriosLayer) calBarriosLayer.setStyle(calBarrioStyle);
+  _rellenarSelectBarrios();
+  if(calBarriosNombresOn) calRefrescarNombresBarrios();
   const d = calDistrito!=null ? calDistritos.find(x=>x.num===calDistrito) : null;
   if(d && d.sw && d.ne){ calFit({south:d.sw[0], west:d.sw[1], north:d.ne[0], east:d.ne[1]}, 15); }
   else { calMap.setCenter(CAL_CENTRO); calMap.setZoom(13); }
@@ -2122,10 +2225,34 @@ window.calSetDistrito=(v)=>{
   else if(calModo==='quevia') calQueVia();
   else if(calModo==='barrios' && calBarrioQuiz) calBarrioPregunta();
 };
+// Rellena el desplegable de barrios del distrito elegido, ordenados por cercanía
+async function _rellenarSelectBarrios(){
+  const sel=$('cal-barrio'); if(!sel) return;
+  if(calDistrito==null){ sel.style.display='none'; sel.innerHTML='<option value="">🏘️ Todo el distrito</option>'; return; }
+  await calCargarBarrios();
+  const list=_barriosPorCercania((calBarrios||[]).filter(b=>b.d===calDistrito));
+  sel.innerHTML='<option value="">🏘️ Todo el distrito</option>' + list.map(b=>`<option value="${b.num}">${_capNom(b.n)}</option>`).join('');
+  sel.value=''; sel.style.display = list.length ? '' : 'none';
+}
+// Elegir un barrio concreto para estudiar (filtra las calles a ese barrio)
+window.calSetBarrioEstudio=async (v)=>{
+  await calCargarViaBarrio();
+  calBarrioEstudio = (v==='' ? null : Number(v));
+  if(calMap) calMap.data.setStyle(calEstiloVia);
+  if(calBarrioEstudio!=null){
+    const b=(calBarrios||[]).find(x=>x.num===calBarrioEstudio);
+    if(b && b.cx!=null && calMap){ calMap.panTo({lat:b.cy, lng:b.cx}); if(calMap.getZoom()<15) calMap.setZoom(15); }
+  }
+  if(calModo==='localiza') calNuevaLocaliza();
+  else if(calModo==='quevia') calQueVia();
+};
 
 function calListaVias(){
-  if(calDistrito!=null) return calRaw.filter(v=>v.d===calDistrito);
-  return calRaw;
+  let pool = calDistrito!=null ? calRaw.filter(v=>v.d===calDistrito) : calRaw;
+  if(calBarrioEstudio!=null && calViaBarrio){
+    pool = pool.filter(v=> calViaBarrio[v.cod] && calViaBarrio[v.cod].includes(calBarrioEstudio));
+  }
+  return pool;
 }
 function calNuevaLocaliza(){
   const vs=calListaVias(); if(!vs.length){ calSetInfo('<div class="cal-ficha" style="font-size:13px;color:#94a3b8">No hay calles en este distrito.</div>'); return; }
@@ -2310,6 +2437,10 @@ async function calCargarPuntos(){
   try{ const rc=await fetch('callejero/data/cal_categorias.json'); CAL_CATS=Object.assign({}, CAL_CATS, await rc.json()); }catch(e){}
   // arreglos de posición guardados por admin (modo editar)
   try{ await calCargarFixes(); const fx=(calFixes&&calFixes.puntos)||{}; calPuntos.forEach(p=>{ const f=fx[_puntoId(p)]; if(f){ if(f.lat){ p.lat=f.lat; p.lng=f.lng; } if(f.n){ p.n=f.n; } if(f.calle!==undefined){ p.calle=f.calle; } } }); }catch(e){}
+  // categorías/secciones creadas por admin (callejero/fixes -> catsNuevas)
+  try{ const cn=(calFixes&&calFixes.catsNuevas)||{}; Object.assign(CAL_CATS, cn); }catch(e){}
+  // puntos de interés AÑADIDOS por admin (se guardan en callejero/fixes -> puntosNuevos)
+  try{ const nv=(calFixes&&calFixes.puntosNuevos)||{}; for(const id in nv){ const p=nv[id]; if(p&&p.lat&&p.lng&&!calPuntos.some(x=>x.id===id)){ calPuntos.push({id, cat:p.cat||'otros', n:p.n||'(sin nombre)', calle:p.calle||'', lat:p.lat, lng:p.lng, nuevo:true}); } } }catch(e){}
 }
 function _puntoId(p){ return p.id || ((p.cat||'')+'__'+(p.n||'')).replace(/[\/#.$\[\]~]/g,'_').slice(0,140); }
 function _puntoIcon(cat,sel){ const c=(CAL_CATS[cat]||{}).c||'#888'; return {path:google.maps.SymbolPath.CIRCLE, scale:sel?10:6, fillColor:c, fillOpacity:1, strokeColor:sel?'#00e5ff':'#ffffff', strokeWeight:sel?4:1.5}; }
@@ -2674,6 +2805,86 @@ window.calEditarGuardarCampos=(i)=>{
   setDoc(doc(db,'callejero','fixes'), {puntos:{[_puntoId(p)]:{lat:p.lat,lng:p.lng,n:p.n,calle:p.calle}}}, {merge:true})
     .then(()=>{ const b=$('cal-barra-info'); if(b) b.innerHTML='✅ Guardado «'+p.n+'».'; calPuntoEditarForm(i); })
     .catch(()=>{ const b=$('cal-barra-info'); if(b) b.innerHTML='⚠️ No se pudo guardar.'; });
+};
+// ====== AÑADIR PUNTO DE INTERÉS (admin) ======
+window.calNuevoPunto=async ()=>{
+  if(!isAdmin) return;
+  if(typeof calCerrarDrops==='function') calCerrarDrops();
+  if(calModo!=='puntos'){ await calSetModo('puntos'); }
+  if(calAddPuntoTmp&&calAddPuntoTmp.marker) calAddPuntoTmp.marker.setMap(null);
+  calAddPuntoTmp=null; calAddPuntoOn=true;
+  const barra=$('cal-barra-info'); if(barra) barra.innerHTML='➕ <b>Nuevo punto de interés</b>: toca en el mapa el lugar exacto.';
+  calSetInfo('<div class="cal-ficha"><div style="font-size:13px;color:#f59e0b;font-weight:700;margin-bottom:4px">➕ Nuevo punto de interés</div><div style="font-size:12.5px;color:#cbd5e1">Toca en el mapa el <b>sitio exacto</b> donde está el punto. Después le pones categoría y nombre.</div><button class="btn-sm" style="margin-top:10px;background:rgba(255,255,255,0.08);color:#cbd5e1" onclick="calAddPuntoCancelar()">Cancelar</button></div>');
+};
+function calAddPuntoColocar(latLng){
+  const lat=latLng.lat(), lng=latLng.lng();
+  if(calAddPuntoTmp&&calAddPuntoTmp.marker) calAddPuntoTmp.marker.setMap(null);
+  const mk=new google.maps.Marker({position:{lat,lng}, map:calMap, zIndex:60, icon:{path:google.maps.SymbolPath.CIRCLE, scale:9, fillColor:'#f59e0b', fillOpacity:1, strokeColor:'#fff', strokeWeight:2}});
+  calAddPuntoTmp={lat,lng,marker:mk};
+  if(calMap) calMap.panTo({lat,lng});
+  calAddPuntoForm();
+}
+function calAddPuntoForm(){
+  const cerca=_nombreCercano(new google.maps.LatLng(calAddPuntoTmp.lat, calAddPuntoTmp.lng));
+  const inStyle='width:100%;box-sizing:border-box;padding:7px 9px;border-radius:8px;border:1px solid rgba(255,255,255,0.15);background:rgba(255,255,255,0.06);color:#e5e7eb;font-size:13px;margin:2px 0 7px';
+  const cats=Object.keys(CAL_CATS).filter(c=>c!=='bomberos');
+  const opts=cats.map(c=>`<option value="${c}">${(CAL_CATS[c]||{}).l||c}</option>`).join('');
+  calSetInfo(`<div class="cal-ficha">
+    <div style="font-size:12px;color:#f59e0b;margin-bottom:6px">➕ Nuevo punto (admin)</div>
+    <label style="font-size:11px;color:#94a3b8">Categoría / sección</label>
+    <select id="cal-np-cat" onchange="calAddPuntoCatChange()" style="${inStyle}">${opts}<option value="__nueva__">➕ Nueva categoría…</option></select>
+    <input id="cal-np-newcat" placeholder="Nombre de la nueva sección (ej: Centros comerciales)" style="${inStyle};display:none">
+    <label style="font-size:11px;color:#94a3b8">Nombre</label>
+    <input id="cal-np-nom" placeholder="Ej: Colegio San José" style="${inStyle}">
+    <label style="font-size:11px;color:#94a3b8">Dirección (opcional)</label>
+    <input id="cal-np-dir" value="${_escAttr(cerca)}" style="${inStyle}">
+    <div style="font-size:11px;color:#94a3b8;margin-bottom:8px">💡 ¿Sitio equivocado? Vuelve a tocar el mapa para recolocarlo.</div>
+    <div style="display:flex;gap:6px">
+      <button class="btn-sm" style="background:#16a34a;color:#fff" onclick="calAddPuntoGuardar()">💾 Guardar</button>
+      <button class="btn-sm" style="background:rgba(255,255,255,0.08);color:#cbd5e1" onclick="calAddPuntoCancelar()">Cancelar</button>
+    </div></div>`);
+}
+// Muestra/oculta el campo de nombre de categoría nueva
+window.calAddPuntoCatChange=()=>{ const sel=$('cal-np-cat'), inp=$('cal-np-newcat'); if(!sel||!inp) return; const nueva=sel.value==='__nueva__'; inp.style.display=nueva?'':'none'; if(nueva) inp.focus(); };
+const _CAL_CAT_PAL=['#0ea5e9','#e11d48','#7c3aed','#059669','#d97706','#0891b2','#be185d','#4d7c0f','#2563eb','#db2777'];
+function _calCatSlug(s){ return 'cat_'+(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40); }
+function _calCatColor(){ return _CAL_CAT_PAL[Object.keys(CAL_CATS).length % _CAL_CAT_PAL.length]; }
+window.calAddPuntoGuardar=()=>{
+  if(!isAdmin||!calAddPuntoTmp) return;
+  let cat=($('cal-np-cat')?.value||'otros');
+  const nom=($('cal-np-nom')?.value||'').trim(), dir=($('cal-np-dir')?.value||'').trim();
+  if(!nom){ const b=$('cal-barra-info'); if(b) b.innerHTML='⚠️ Ponle un nombre al punto.'; return; }
+  const extra={};  // datos extra a guardar (categoría nueva)
+  if(cat==='__nueva__'){
+    const etiqueta=($('cal-np-newcat')?.value||'').trim();
+    if(!etiqueta){ const b=$('cal-barra-info'); if(b) b.innerHTML='⚠️ Escribe el nombre de la nueva sección.'; return; }
+    cat=_calCatSlug(etiqueta); if(!cat||cat==='cat_') cat='cat_'+Date.now().toString(36);
+    const color=_calCatColor();
+    CAL_CATS[cat]={l:etiqueta, c:color};
+    if(calFixes){ calFixes.catsNuevas=calFixes.catsNuevas||{}; calFixes.catsNuevas[cat]={l:etiqueta,c:color}; }
+    extra.catsNuevas={[cat]:{l:etiqueta,c:color}};
+  }
+  const id='np_'+Date.now().toString(36);
+  const p={id, cat, n:nom, calle:dir, lat:calAddPuntoTmp.lat, lng:calAddPuntoTmp.lng, nuevo:true};
+  if(calAddPuntoTmp.marker) calAddPuntoTmp.marker.setMap(null);
+  calPuntos.push(p);
+  const idx=calPuntos.length-1;
+  const mk=new google.maps.Marker({position:{lat:p.lat,lng:p.lng}, icon:_puntoIcon(p.cat,false), title:p.n, draggable:!!calEditar});
+  mk.addListener('click',()=>calPuntoClick(idx)); mk.addListener('dragend',()=>calEditarGuardarPunto(idx,mk));
+  calPuntosMarkers.push(mk);
+  if(calPuntoCats) calPuntoCats.add(p.cat);
+  if(typeof calMostrarPuntos==='function') calMostrarPuntos(true); else mk.setMap(calMap);
+  calAddPuntoOn=false; calAddPuntoTmp=null;
+  const payload=Object.assign({puntosNuevos:{[id]:{cat:p.cat,n:p.n,calle:p.calle,lat:p.lat,lng:p.lng}}}, extra);
+  setDoc(doc(db,'callejero','fixes'), payload, {merge:true})
+    .then(()=>{ if(calFixes){ calFixes.puntosNuevos=calFixes.puntosNuevos||{}; calFixes.puntosNuevos[id]={cat:p.cat,n:p.n,calle:p.calle,lat:p.lat,lng:p.lng}; } const b=$('cal-barra-info'); if(b) b.innerHTML='✅ Punto añadido: «'+p.n+'».'; calPuntosMenu(); })
+    .catch(()=>{ const b=$('cal-barra-info'); if(b) b.innerHTML='⚠️ No se pudo guardar el punto.'; });
+};
+window.calAddPuntoCancelar=()=>{
+  calAddPuntoOn=false;
+  if(calAddPuntoTmp&&calAddPuntoTmp.marker) calAddPuntoTmp.marker.setMap(null);
+  calAddPuntoTmp=null;
+  calPuntosMenu();
 };
 function _puntoPie(fn){ return `<div style="display:flex;gap:8px;align-items:center;margin-top:10px"><button class="btn-sm btn-primary" onclick="${fn}()">Siguiente →</button><button class="btn-sm" style="background:rgba(255,255,255,0.08);color:#cbd5e1" onclick="calPuntosMenu()">⬅︎ Menú</button><span style="font-size:12px;color:var(--text3);margin-left:auto">✅ ${calAciertos} · ❌ ${calFallos}</span></div>`; }
 window.calPuntoCalle=()=>{
