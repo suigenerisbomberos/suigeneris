@@ -1314,6 +1314,12 @@ function calEstiloVia(feature){
   const col=calColores[cod];
   if(col) return {strokeColor:col, strokeWeight:4, strokeOpacity:0.95, zIndex:10, visible:true};
   if(calSemaforoOn){ const sc=calSemColor(cod); if(sc) return {strokeColor:sc, strokeWeight:4, strokeOpacity:0.95, zIndex:8, visible:true}; }
+  // Barrio elegido para estudiar: resalta SUS calles en color y apaga el resto
+  if(calBarrioEstudio!=null && calViaBarrio && (calModo==='estudiar'||calModo==='localiza'||calModo==='quevia')){
+    const inB=calViaBarrio[cod] && calViaBarrio[cod].includes(calBarrioEstudio);
+    return inB ? {strokeColor:'#D4500A', strokeWeight:4.5, strokeOpacity:1, zIndex:6, visible:true}
+               : {strokeColor:'#64748b', strokeWeight:1, strokeOpacity:0.1, zIndex:0};
+  }
   // En modo Barrios las calles se atenúan para que destaquen las zonas
   if(calModo==='barrios') return {strokeColor:'#ff7d33', strokeWeight:1, strokeOpacity:0.22, zIndex:1};
   // Si hay un distrito elegido, las demás calles se apagan para que destaque
@@ -1821,6 +1827,15 @@ function calCrearOverlayNombres(){
   calLabelOverlay.onRemove=function(){ if(this._div&&this._div.parentNode) this._div.parentNode.removeChild(this._div); this._div=null; };
   calLabelOverlay.setMap(calMap);
 }
+// cod -> nº de distrito (se construye una vez desde calRaw)
+let _calViaD=null;
+function _calDistritoDe(cod){ if(!_calViaD){ _calViaD={}; for(const v of calRaw) _calViaD[v.cod]=v.d; } return _calViaD[cod]; }
+// ¿La calle pertenece a la zona (barrio o distrito) seleccionada para estudiar?
+function _calEnZona(cod){
+  if(calBarrioEstudio!=null) return !!(calViaBarrio && calViaBarrio[cod] && calViaBarrio[cod].includes(calBarrioEstudio));
+  if(calDistrito!=null) return _calDistritoDe(cod)===calDistrito;
+  return true;
+}
 function calRefrescarNombres(){
   calCrearOverlayNombres();
   if(!calLabelOverlay) return;
@@ -1835,9 +1850,10 @@ function calRefrescarNombres(){
   const MINSEP=Math.max(7, 42*mpp);
   // Nombres colocados A MANO por admin: salen RECTOS, donde se pusieron, y SIEMPRE se muestran
   const _fv=(calFixes&&calFixes.vias)||{}; const _man=new Set();
-  for(const k in _fv){ const fx=_fv[k]; if(fx&&fx.ll&&calViaNombre[k]){ const la=fx.ll[0],lo=fx.ll[1]; if(la>=S&&la<=N&&lo>=W&&lo<=E){ labels.push({lat:la,lng:lo,ang:(fx.ang||0),text:calViaNombre[k],cod:+k}); placed.push({lat:la,lng:lo}); _man.add(+k); n++; } } }
+  for(const k in _fv){ const fx=_fv[k]; if(fx&&fx.ll&&calViaNombre[k]&&_calEnZona(+k)){ const la=fx.ll[0],lo=fx.ll[1]; if(la>=S&&la<=N&&lo>=W&&lo<=E){ labels.push({lat:la,lng:lo,ang:(fx.ang||0),text:calViaNombre[k],cod:+k}); placed.push({lat:la,lng:lo}); _man.add(+k); n++; } } }
   for(const cod of calEnMapa){
     if(_man.has(cod)) continue;
+    if(!_calEnZona(cod)) continue; // con zona elegida, solo sus calles
     const nombre=calViaNombre[cod]; if(!nombre) continue;
     const bb=calBBoxIndex[cod]; if(!bb) continue;
     if(bb[0]>N||bb[2]<S||bb[1]>E||bb[3]<W) continue; // la calle no se ve
