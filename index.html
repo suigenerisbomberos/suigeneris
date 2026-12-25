@@ -1080,6 +1080,7 @@ let calAddPuntoOn=false, calAddPuntoTmp=null;  // alta de punto de interés (adm
 let calRecTipo=null;  // tipo del último recorrido aleatorio: 'principal' | 'apoyo'
 let calBarriosLayer=null, calBarriosCargado=false, calBarrios=[], calBarrioSel=null, calBarrioObj=null, calBarrioQuiz=false;
 let calViaNombre={}, calBarrioNombre={}, calViaBarrio=null, calBarrioVias=null, calBarrioRespSet=null, calZoomT=null;
+let calBarrioPolys=null;  // polígonos de barrios para filtrar puntos por zona
 let calBBoxIndex={}, calFeatIndex={}, calEnMapa=new Set();
 let calSel2=null, calSelY=null, calCruces=null, calParalelas=null, calExtremos=null, calEnlaceSet=null, calEnlaceObj=null, calEnlaceActividad='cruce', calEnlaceCorrecto=null;
 let calRuta=[], calRutaSet=new Set(), calRutaOrigen=null, calRutaDestino=null, calRutaMsg='', calRutaDestNom='', calRutaDestVia='', calRutaPolyline=null;
@@ -1374,7 +1375,7 @@ window.calSetModo=async (m)=>{
   }
   else if(m==='puntos'){ calAciertos=0; calFallos=0;
     if(barra) barra.innerHTML='📍 <b>Puntos de interés</b>: monumentos, mercados, colegios, consulados…';
-    await calCargarPuntos(); if(!calPuntoCats && calPuntos) calPuntoCats=new Set(calPuntos.map(p=>p.cat)); calCrearMarcadoresPuntos(); calMostrarPuntos(true); calPuntosMenu();
+    await calCargarPuntos(); await calCargarBarrios(); if(!calPuntoCats && calPuntos) calPuntoCats=new Set(calPuntos.map(p=>p.cat)); calCrearMarcadoresPuntos(); calMostrarPuntos(true); calPuntosMenu();
   }
   else if(m==='recorridos'){ calAciertos=0; calFallos=0;
     if(barra) barra.innerHTML='🧭 <b>Recorridos</b>: escribe o toca origen y destino (o aleatorio) y ábrelo en Google Maps.';
@@ -1959,6 +1960,13 @@ async function calCargarBarrios(){
     calBarriosLayer.addGeoJson(gj);
     calBarrios=gj.features.map(f=>{ const c=_centroideFeature(f); return {num:f.properties.num, n:f.properties.n, d:f.properties.d, cx:c?c[0]:null, cy:c?c[1]:null}; });
     calBarrioNombre={}; calBarrios.forEach(b=>{ calBarrioNombre[b.num]=b.n; });
+    // Polígonos de cada barrio (anillos externos + caja envolvente) para saber en qué barrio cae un punto
+    calBarrioPolys=gj.features.map(f=>{
+      const g=f.geometry; const polys = g.type==='MultiPolygon' ? g.coordinates : (g.type==='Polygon' ? [g.coordinates] : []);
+      let minx=180,miny=90,maxx=-180,maxy=-90;
+      const rings=polys.map(poly=>{ const r=poly[0]||[]; for(const c of r){ if(c[0]<minx)minx=c[0]; if(c[0]>maxx)maxx=c[0]; if(c[1]<miny)miny=c[1]; if(c[1]>maxy)maxy=c[1]; } return r; });
+      return {num:f.properties.num, d:f.properties.d, rings, bb:[minx,miny,maxx,maxy]};
+    });
     calBarriosLayer.setStyle(calBarrioStyle);
     calBarriosLayer.addListener('click', calClickBarrio);
     calBarriosCargado=true;
@@ -2273,6 +2281,7 @@ window.calSetDistrito=(v)=>{
   if(calModo==='localiza') calNuevaLocaliza();
   else if(calModo==='quevia') calQueVia();
   else if(calModo==='barrios' && calBarrioQuiz) calBarrioPregunta();
+  else if(calModo==='puntos') calMostrarPuntos(true);
 };
 // Rellena el desplegable de barrios del distrito elegido, ordenados por cercanía
 async function _rellenarSelectBarrios(){
@@ -2309,6 +2318,7 @@ async function _aplicarBarrios(fit){
   }
   if(calModo==='localiza') calNuevaLocaliza();
   else if(calModo==='quevia') calQueVia();
+  else if(calModo==='puntos') calMostrarPuntos(true);
 }
 // Añadir un barrio a la selección (desde el desplegable)
 window.calSetBarrioEstudio=async (v)=>{
@@ -2824,9 +2834,24 @@ window.abrirCallejeroEditar=async ()=>{
   await calSetModo('estudiar');
   if(!calEditar) calToggleEditar();
 };
+// --- Punto dentro de barrio (ray casting) para filtrar los puntos por zona ---
+function _pipRing(x,y,ring){ let inside=false; for(let i=0,j=ring.length-1;i<ring.length;j=i++){ const xi=ring[i][0],yi=ring[i][1],xj=ring[j][0],yj=ring[j][1]; const inter=((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/((yj-yi)||1e-12)+xi); if(inter) inside=!inside; } return inside; }
+function _zonaDePunto(p){
+  if(p._zcalc) return; p._zcalc=true; p._bnum=null; p._d=null;
+  if(!calBarrioPolys || p.lat==null || p.lng==null) { p._zcalc=false; return; }
+  const x=p.lng, y=p.lat;
+  for(const b of calBarrioPolys){ const bb=b.bb; if(x<bb[0]||x>bb[2]||y<bb[1]||y>bb[3]) continue; for(const r of b.rings){ if(_pipRing(x,y,r)){ p._bnum=b.num; p._d=b.d; return; } } }
+}
+// ¿El punto está en la zona (barrios o distrito) elegida? Sin zona (o sin barrios cargados) => todos
+function _puntoEnZonaEstudio(p){
+  if(!calBarrioPolys) return true;
+  if(calBarriosEstudio.size){ _zonaDePunto(p); return p._bnum!=null && calBarriosEstudio.has(p._bnum); }
+  if(calDistrito!=null){ _zonaDePunto(p); return p._d===calDistrito; }
+  return true;
+}
 function calMostrarPuntos(ver){
   if(!calPuntos) return;
-  const act = ver ? calPuntosMarkers.filter((m,i)=>!calPuntoCats || calPuntoCats.has(calPuntos[i].cat)) : [];
+  const act = ver ? calPuntosMarkers.filter((m,i)=>(!calPuntoCats || calPuntoCats.has(calPuntos[i].cat)) && _puntoEnZonaEstudio(calPuntos[i])) : [];
   if(window.markerClusterer){
     if(!calCluster) calCluster=new markerClusterer.MarkerClusterer({map:calMap, algorithm:new markerClusterer.SuperClusterAlgorithm({radius:55, maxZoom:12})});
     calCluster.clearMarkers();
@@ -2861,7 +2886,7 @@ window.calPuntoBuscar=(q)=>{
   q=(q||'').trim();
   if(q.length<2){ cont.innerHTML=''; return; }
   const nq=_normTxt(q); const res=[];
-  for(let i=0;i<calPuntos.length;i++){ const p=calPuntos[i]; if(p.lat && _normTxt(p.n).includes(nq)){ res.push(i); if(res.length>=15) break; } }
+  for(let i=0;i<calPuntos.length;i++){ const p=calPuntos[i]; if(p.lat && _normTxt(p.n).includes(nq) && _puntoEnZonaEstudio(p)){ res.push(i); if(res.length>=15) break; } }
   cont.innerHTML = res.length
     ? res.map(i=>{ const p=calPuntos[i], c=CAL_CATS[p.cat]||{}; return `<div onclick="calPuntoIr(${i})" style="padding:6px 8px;cursor:pointer;border-bottom:1px solid rgba(255,255,255,0.06);font-size:12px"><span style="display:inline-block;width:9px;height:9px;border-radius:50%;background:${c.c||'#888'};margin-right:5px;vertical-align:middle"></span>${p.n} <span style="color:var(--text3)">· ${c.l||p.cat}</span></div>`; }).join('')
     : '<div style="padding:6px 8px;font-size:12px;color:#94a3b8">sin resultados</div>';
