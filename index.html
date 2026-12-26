@@ -3110,8 +3110,21 @@ function limpiarFormPregunta(){ $('preg-edit-id').value=''; $('preg-enunciado').
 
 // ─── IMPORTADOR DE EXÁMENES (hoja de corrección de la skill) ───
 let _preguntasImportadas = [];
+let _importFileDrop = null;  // respaldo del archivo soltado (arrastrar y soltar)
+// --- Arrastrar y soltar el .docx en el panel de importar ---
+window.calImportDragOver=(e)=>{ e.preventDefault(); e.stopPropagation(); const z=$('import-drop'); if(z) z.style.background='rgba(212,80,10,0.22)'; };
+window.calImportDragLeave=(e)=>{ e.preventDefault(); e.stopPropagation(); const z=$('import-drop'); if(z) z.style.background=''; };
+window.calImportDrop=(e)=>{ e.preventDefault(); e.stopPropagation(); const z=$('import-drop'); if(z) z.style.background='';
+  const f=e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+  const pv=$('import-preview');
+  if(!f){ if(pv) pv.innerHTML='<p style="color:#f87171">No he recibido ningún archivo. Arrastra el .docx de la hoja de corrección.</p>'; return; }
+  if(!/\.docx$/i.test(f.name)){ if(pv) pv.innerHTML='<p style="color:#f87171">Eso no es un .docx. Arrastra la hoja de corrección (.docx) generada con la skill.</p>'; return; }
+  _importFileDrop=f;
+  try{ const dt=new DataTransfer(); dt.items.add(f); $('import-file').files=dt.files; }catch(err){}
+  analizarImport();
+};
 function _escaparHtml(s){ return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-function resetImport(){ _preguntasImportadas=[]; const f=$('import-file'); if(f)f.value=''; const t=$('import-texto'); if(t)t.value=''; const pv=$('import-preview'); if(pv)pv.innerHTML=''; const b=$('btn-importar'); if(b)b.style.display='none'; }
+function resetImport(){ _preguntasImportadas=[]; _importFileDrop=null; const f=$('import-file'); if(f)f.value=''; const t=$('import-texto'); if(t)t.value=''; const pv=$('import-preview'); if(pv)pv.innerHTML=''; const b=$('btn-importar'); if(b)b.style.display='none'; }
 async function _docxATexto(file){
   const mod = await import('https://cdn.jsdelivr.net/npm/jszip@3.10.1/+esm');
   const JSZip = mod.default || mod;
@@ -3140,7 +3153,7 @@ function _parsearExamen(texto){
 }
 window.analizarImport = async () => {
   const cont=$('import-preview'), btnImp=$('btn-importar');
-  let texto=$('import-texto').value.trim(); const file=$('import-file').files[0];
+  let texto=$('import-texto').value.trim(); const file=$('import-file').files[0] || _importFileDrop;
   let infoArchivo='';
   if(file){ cont.innerHTML='<p style="color:var(--text2)">Leyendo el archivo…</p>'; try{ texto=await _docxATexto(file); }catch(e){ cont.innerHTML='<p style="color:#f87171">No pude leer el .docx (¿sin conexión?). Prueba a pegar el texto.</p>'; return; }
     try{ const f=new Date(file.lastModified); const dd=String(f.getDate()).padStart(2,'0'), mm=String(f.getMonth()+1).padStart(2,'0'), hh=String(f.getHours()).padStart(2,'0'), mi=String(f.getMinutes()).padStart(2,'0');
@@ -4070,10 +4083,11 @@ body {
       <h2>✏️ Preguntas — <span id="modal-tema-nombre" style="color:var(--gold)"></span></h2>
       <button class="btn-cerrar" onclick="cerrarModal()">✕</button>
     </div>
-    <div style="background:rgba(212,80,10,0.08);border:1px solid rgba(212,80,10,0.3);border-radius:12px;padding:14px;margin-bottom:18px">
+    <div id="import-box" ondragover="calImportDragOver(event)" ondragleave="calImportDragLeave(event)" ondrop="calImportDrop(event)" style="background:rgba(212,80,10,0.08);border:1px solid rgba(212,80,10,0.3);border-radius:12px;padding:14px;margin-bottom:18px">
       <div style="font-weight:700;margin-bottom:6px">📥 Importar examen a este tema</div>
       <p style="font-size:12px;color:var(--text2);margin-bottom:10px">Sube la <strong>hoja de corrección (.docx)</strong> generada con la skill (o pega su texto). Verás una vista previa antes de importar. <strong>No se borra</strong> ninguna pregunta que ya tengas.</p>
-      <input type="file" id="import-file" accept=".docx" style="font-size:12px;margin-bottom:8px;color:var(--text2)">
+      <div id="import-drop" onclick="document.getElementById('import-file').click()" style="border:2px dashed rgba(212,80,10,0.55);border-radius:10px;padding:16px;text-align:center;font-size:13px;color:var(--text2);cursor:pointer;margin-bottom:8px;transition:background .15s">⬇️ <b>Arrastra aquí el .docx</b> (o pulsa para elegirlo)</div>
+      <input type="file" id="import-file" accept=".docx" onchange="analizarImport()" style="font-size:12px;margin-bottom:8px;color:var(--text2)">
       <details style="margin-bottom:8px"><summary style="font-size:12px;color:var(--text2);cursor:pointer">…o pegar el texto a mano</summary>
         <textarea id="import-texto" rows="4" placeholder="Pega aquí el texto de la hoja de corrección" style="width:100%;margin-top:6px;background:rgba(255,255,255,0.04);border:1px solid rgba(255,255,255,0.1);border-radius:8px;color:#f1f5f9;padding:8px;font-size:12px;font-family:monospace"></textarea>
       </details>
