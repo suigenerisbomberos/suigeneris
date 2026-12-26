@@ -3141,13 +3141,17 @@ function _parsearExamen(texto){
 window.analizarImport = async () => {
   const cont=$('import-preview'), btnImp=$('btn-importar');
   let texto=$('import-texto').value.trim(); const file=$('import-file').files[0];
-  if(file){ cont.innerHTML='<p style="color:var(--text2)">Leyendo el archivo…</p>'; try{ texto=await _docxATexto(file); }catch(e){ cont.innerHTML='<p style="color:#f87171">No pude leer el .docx (¿sin conexión?). Prueba a pegar el texto.</p>'; return; } }
+  let infoArchivo='';
+  if(file){ cont.innerHTML='<p style="color:var(--text2)">Leyendo el archivo…</p>'; try{ texto=await _docxATexto(file); }catch(e){ cont.innerHTML='<p style="color:#f87171">No pude leer el .docx (¿sin conexión?). Prueba a pegar el texto.</p>'; return; }
+    try{ const f=new Date(file.lastModified); const dd=String(f.getDate()).padStart(2,'0'), mm=String(f.getMonth()+1).padStart(2,'0'), hh=String(f.getHours()).padStart(2,'0'), mi=String(f.getMinutes()).padStart(2,'0');
+      infoArchivo=`<div style="margin-bottom:10px;padding:8px 10px;border:1px solid rgba(212,80,10,.5);border-radius:8px;background:rgba(212,80,10,.08);font-size:12px">📄 Archivo: <b>${_escaparHtml(file.name)}</b><br>🕒 Modificado: <b>${dd}/${mm} ${hh}:${mi}</b> · <span style="color:var(--text2)">comprueba que es la entrega más reciente antes de importar</span></div>`;
+    }catch(e){} }
   if(!texto){ cont.innerHTML='<p style="color:#f87171">Sube un .docx o pega el texto del examen.</p>'; return; }
   const pregs=_parsearExamen(texto);
   _preguntasImportadas=pregs.filter(p=>p.enunciado && p.opciones.filter(Boolean).length===4 && p.correcta>=0);
   const desc=pregs.length-_preguntasImportadas.length;
-  if(!_preguntasImportadas.length){ cont.innerHTML='<p style="color:#f87171">No se detectaron preguntas válidas. ¿El archivo es la hoja de corrección con el formato de la skill?</p>'; btnImp.style.display='none'; return; }
-  cont.innerHTML=`<div style="margin-bottom:10px;color:#4ade80;font-weight:700">✔ ${_preguntasImportadas.length} preguntas detectadas${desc?` · ⚠️ ${desc} descartadas (formato incompleto)`:''}</div>`+
+  if(!_preguntasImportadas.length){ cont.innerHTML=infoArchivo+'<p style="color:#f87171">No se detectaron preguntas válidas. ¿El archivo es la hoja de corrección con el formato de la skill?</p>'; btnImp.style.display='none'; return; }
+  cont.innerHTML=infoArchivo+`<div style="margin-bottom:10px;color:#4ade80;font-weight:700">✔ ${_preguntasImportadas.length} preguntas detectadas${desc?` · ⚠️ ${desc} descartadas (formato incompleto)`:''}</div>`+
     _preguntasImportadas.slice(0,4).map((p,i)=>`<div style="border:1px solid rgba(255,255,255,.1);border-radius:8px;padding:10px;margin-bottom:8px"><div style="font-weight:600;font-size:13px;margin-bottom:4px">${i+1}. ${_escaparHtml(p.enunciado)}</div>${p.opciones.map((o,j)=>`<div style="font-size:12px;color:${j===p.correcta?'#4ade80':'var(--text2)'}">${'ABCD'[j]}) ${_escaparHtml(o)}${j===p.correcta?' ✔':''}</div>`).join('')}</div>`).join('')+
     (_preguntasImportadas.length>4?`<div style="color:var(--text2);font-size:12px">…y ${_preguntasImportadas.length-4} preguntas más</div>`:'');
   btnImp.style.display='block'; btnImp.textContent=`⬇️ Importar ${_preguntasImportadas.length} preguntas a "${temaEditar.nombre}"`;
